@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OffPeak Claude — Real-Time Capacity Monitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg:           #07090f;
+      --surface:      #0c1420;
+      --surface-2:    #101d2c;
+      --surface-3:    #152338;
+      --border:       #1a2d45;
+      --border-hi:    #1f3a58;
+      --teal:         #00d4aa;
+      --teal-dim:     rgba(0,212,170,0.12);
+      --teal-glow:    rgba(0,212,170,0.35);
+      --cyan:         #22d3ee;
+      --amber:        #f59e0b;
+      --amber-dim:    rgba(245,158,11,0.12);
+      --amber-glow:   rgba(245,158,11,0.35);
+      --violet:       #a78bfa;
+      --violet-dim:   rgba(167,139,250,0.12);
+      --text-1:       #e2f0ff;
+      --text-2:       #7a9cbf;
+      --text-3:       #3d5a78;
+      --font-ui:      'Chakra Petch', sans-serif;
+      --font-mono:    'IBM Plex Mono', monospace;
+      --r-card:       14px;
+    }
+
+    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: var(--font-ui);
+      background: var(--bg);
+      color: var(--text-1);
+      min-height: 100vh;
+      background-image:
+        radial-gradient(ellipse 90% 45% at 50% -10%, rgba(0,212,170,0.055) 0%, transparent 65%),
+        linear-gradient(rgba(26,45,69,0.22) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(26,45,69,0.22) 1px, transparent 1px);
+      background-size: 100% 100%, 44px 44px, 44px 44px;
+    }
+
+    .wrap {
+      max-width: 480px;
+      margin: 0 auto;
+      padding: 0 14px 72px;
+    }
+
+    /* ─── HEADER ─────────────────────────────────── */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 22px 2px 18px;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+
+    .logo-dot {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--teal);
+      box-shadow: 0 0 0 3px var(--teal-dim), 0 0 14px var(--teal);
+      animation: dot-pulse 2.4s ease-in-out infinite;
+    }
+
+    @keyframes dot-pulse {
+      0%,100% { box-shadow: 0 0 0 3px var(--teal-dim), 0 0 14px var(--teal); }
+      50%      { box-shadow: 0 0 0 6px rgba(0,212,170,0.06), 0 0 7px var(--teal); }
+    }
+
+    .logo-group { display:flex; flex-direction:column; gap:1px; }
+
+    .logo-name {
+      font-size: 1.3rem;
+      font-weight: 700;
+      color: var(--text-1);
+      letter-spacing: 0.025em;
+      line-height: 1;
+    }
+
+    .logo-sub {
+      font-size: 0.58rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--text-3);
+    }
+
+    .header-badge {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 3px;
+    }
+
+    .badge-eyebrow {
+      font-size: 0.55rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-3);
+    }
+
+    .badge-status {
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 5px 14px;
+      border-radius: 7px;
+      letter-spacing: 0.05em;
+      transition: all 0.5s ease;
+    }
+
+    .badge-status.offpeak {
+      background: var(--teal-dim);
+      border: 1px solid rgba(0,212,170,0.4);
+      color: var(--teal);
+      text-shadow: 0 0 10px rgba(0,212,170,0.4);
+    }
+
+    .badge-status.peak {
+      background: var(--amber-dim);
+      border: 1px solid rgba(245,158,11,0.4);
+      color: var(--amber);
+      text-shadow: 0 0 10px rgba(245,158,11,0.3);
+    }
+
+    /* ─── CARD BASE ──────────────────────────────── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-card);
+      overflow: hidden;
+    }
+
+    /* ─── HERO COUNTDOWN ─────────────────────────── */
+    .hero {
+      position: relative;
+      text-align: center;
+      padding: 38px 24px 30px;
+      margin-bottom: 18px;
+      border-color: rgba(0,212,170,0.28);
+      background:
+        linear-gradient(180deg, rgba(0,212,170,0.08) 0%, rgba(0,212,170,0.02) 48%, rgba(12,20,32,1) 100%);
+      box-shadow:
+        0 0 0 1px rgba(0,212,170,0.08) inset,
+        0 10px 34px rgba(0,212,170,0.08);
+      transition: border-color 0.45s ease, background 0.45s ease, box-shadow 0.45s ease;
+    }
+
+    .hero::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: var(--r-card);
+      background: radial-gradient(ellipse 70% 45% at 50% 0%, rgba(0,212,170,0.07) 0%, transparent 70%);
+      pointer-events: none;
+      transition: background 0.6s ease;
+    }
+
+    .hero.peak-mode::before {
+      background: radial-gradient(ellipse 70% 45% at 50% 0%, rgba(245,158,11,0.07) 0%, transparent 70%);
+    }
+
+    .hero.peak-mode {
+      border-color: rgba(245,158,11,0.32);
+      background:
+        linear-gradient(180deg, rgba(245,158,11,0.08) 0%, rgba(245,158,11,0.02) 48%, rgba(12,20,32,1) 100%);
+      box-shadow:
+        0 0 0 1px rgba(245,158,11,0.08) inset,
+        0 10px 34px rgba(245,158,11,0.08);
+    }
+
+    .hero-eyebrow {
+      font-size: 0.6rem;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--text-3);
+      margin-bottom: 14px;
+    }
+
+    .countdown {
+      font-family: var(--font-mono);
+      font-size: clamp(3rem, 14vw, 4.2rem);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      line-height: 1;
+      margin-bottom: 8px;
+      transition: text-shadow 0.6s, color 0.4s;
+    }
+
+    .countdown.offpeak { color: var(--text-1); text-shadow: 0 0 48px rgba(0,212,170,0.25); }
+    .countdown.peak    { color: var(--text-1); text-shadow: 0 0 48px rgba(245,158,11,0.2);  }
+
+    .countdown-units {
+      display: flex;
+      justify-content: center;
+      gap: clamp(36px, 10vw, 54px);
+      font-size: 0.58rem;
+      letter-spacing: 0.18em;
+      color: var(--text-3);
+      text-transform: uppercase;
+      margin-bottom: 26px;
+    }
+
+    .location-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 20px;
+      background: var(--surface-2);
+      border: 1px solid var(--border-hi);
+      border-radius: 40px;
+      font-size: 0.8rem;
+      color: var(--text-2);
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    .location-pill:hover { border-color: var(--teal); background: var(--surface-3); }
+
+    /* ─── SECTION LABEL ──────────────────────────── */
+    .sec-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 26px 0 10px;
+    }
+
+    .sec-label-text {
+      font-size: 0.62rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--text-3);
+    }
+
+    .sec-label-badge {
+      font-size: 0.7rem;
+      font-weight: 500;
+      transition: color 0.4s;
+    }
+
+    /* ─── GLOBAL STATUS ──────────────────────────── */
+    .city-list { margin-bottom: 18px; }
+
+    .city-row {
+      display: flex;
+      align-items: center;
+      padding: 13px 18px;
+      border-bottom: 1px solid var(--border);
+      transition: background 0.15s;
+      gap: 14px;
+    }
+
+    .city-row:last-child { border-bottom: none; }
+    .city-row:hover { background: rgba(255,255,255,0.018); }
+
+    .city-flag { font-size: 1.5rem; line-height: 1; flex-shrink: 0; }
+
+    .city-info { flex: 1; min-width: 0; }
+
+    .city-name {
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--text-1);
+    }
+
+    .city-time {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-3);
+      margin-top: 2px;
+    }
+
+    .status-pill {
+      flex-shrink: 0;
+      padding: 4px 11px;
+      border-radius: 6px;
+      font-size: 0.65rem;
+      font-weight: 600;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      transition: all 0.4s;
+    }
+
+    .status-pill.offpeak {
+      background: rgba(0,212,170,0.1);
+      border: 1px solid rgba(0,212,170,0.32);
+      color: var(--teal);
+    }
+
+    .status-pill.peak {
+      background: rgba(245,158,11,0.1);
+      border: 1px solid rgba(245,158,11,0.32);
+      color: var(--amber);
+    }
+
+    /* ─── 24H CHART ──────────────────────────────── */
+    .chart-card {
+      padding: 20px 16px 14px;
+      margin-bottom: 18px;
+    }
+
+    .chart-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 88px;
+    }
+
+    .bar {
+      flex: 1;
+      border-radius: 3px 3px 0 0;
+      min-height: 4px;
+      transition: height 0.4s ease, box-shadow 0.3s;
+      position: relative;
+    }
+
+    .bar.offpeak {
+      background: linear-gradient(to top, #0e6b59, #00d4aa);
+      opacity: 0.65;
+    }
+
+    .bar.peak {
+      background: linear-gradient(to top, #7c5200, #f59e0b);
+      opacity: 0.75;
+    }
+
+    .bar.now {
+      opacity: 1 !important;
+    }
+
+    .bar.now.offpeak {
+      background: linear-gradient(to top, #05c49a, #e0fff8);
+      box-shadow: 0 0 18px rgba(0,212,170,0.7), 0 0 4px rgba(0,212,170,0.9);
+    }
+
+    .bar.now.peak {
+      background: linear-gradient(to top, #f59e0b, #fff3cd);
+      box-shadow: 0 0 18px rgba(245,158,11,0.7), 0 0 4px rgba(245,158,11,0.9);
+    }
+
+    .chart-axis {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      color: var(--text-3);
+    }
+
+    .chart-axis .now-tick { color: var(--teal); transition: color 0.4s; }
+
+    /* ─── SCHEDULE ───────────────────────────────── */
+    .schedule-card { margin-bottom: 18px; }
+
+    .sched-row {
+      display: flex;
+      align-items: center;
+      padding: 13px 18px;
+      border-bottom: 1px solid var(--border);
+      gap: 12px;
+      transition: background 0.2s;
+    }
+
+    .sched-row:last-child { border-bottom: none; }
+
+    .sched-row.active { background: rgba(0,212,170,0.04); }
+    .sched-row.active.is-peak { background: rgba(245,158,11,0.04); }
+
+    .sched-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .sched-dot.offpeak { background: var(--teal); }
+    .sched-dot.peak    { background: var(--amber); }
+    .sched-dot.live    { animation: dot-pulse 2s ease-in-out infinite; }
+
+    .sched-time {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--text-2);
+      min-width: 0;
+      flex: 0 0 auto;
+    }
+
+    .sched-label {
+      font-size: 0.78rem;
+      color: var(--text-2);
+      flex: 1;
+    }
+
+    .sched-row.active .sched-time,
+    .sched-row.active .sched-label { color: var(--text-1); }
+
+    .sched-now {
+      font-size: 0.62rem;
+      letter-spacing: 0.06em;
+      flex-shrink: 0;
+    }
+
+    .sched-now.offpeak { color: var(--teal); }
+    .sched-now.is-peak { color: var(--amber); }
+
+    /* ─── TIMEZONE ───────────────────────────────── */
+    .tz-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 16px;
+      margin-bottom: 18px;
+    }
+
+    .tz-icon { font-size: 1rem; flex-shrink: 0; }
+
+    .tz-label {
+      font-size: 0.7rem;
+      color: var(--text-3);
+      flex-shrink: 0;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+
+    .tz-select {
+      flex: 1;
+      background: var(--surface-2);
+      border: 1px solid var(--border-hi);
+      border-radius: 8px;
+      color: var(--text-1);
+      font-family: var(--font-ui);
+      font-size: 0.78rem;
+      padding: 7px 10px;
+      cursor: pointer;
+      outline: none;
+      transition: border-color 0.2s;
+      min-width: 0;
+    }
+
+    .tz-select:hover, .tz-select:focus { border-color: var(--teal); }
+    .tz-select option, .tz-select optgroup { background: #0c1420; color: var(--text-1); }
+
+    .share-btn {
+      flex-shrink: 0;
+      background: var(--surface-2);
+      border: 1px solid var(--border-hi);
+      border-radius: 8px;
+      color: var(--text-2);
+      font-family: var(--font-ui);
+      font-size: 0.72rem;
+      padding: 7px 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .share-btn:hover { border-color: var(--teal); color: var(--teal); }
+
+    /* ─── POLICY CARD ────────────────────────────── */
+    .policy-card {
+      padding: 20px 20px;
+      margin-bottom: 18px;
+      background: rgba(167,139,250,0.04);
+      border-color: rgba(167,139,250,0.25);
+    }
+
+    .policy-hd {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .policy-icon { font-size: 1.1rem; }
+
+    .policy-title {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--violet);
+    }
+
+    .policy-body {
+      font-size: 0.78rem;
+      line-height: 1.7;
+      color: var(--text-2);
+      margin-bottom: 14px;
+    }
+
+    .policy-body strong { color: var(--text-1); }
+
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 16px;
+    }
+
+    .tag {
+      padding: 3px 9px;
+      border-radius: 5px;
+      font-size: 0.68rem;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+    }
+
+    .tag.excluded {
+      border-color: rgba(239,68,68,0.28);
+      color: rgba(239,68,68,0.65);
+    }
+
+    .policy-link {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 11px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid var(--border-hi);
+      border-radius: 9px;
+      font-size: 0.78rem;
+      color: var(--text-2);
+      text-decoration: none;
+      transition: all 0.2s;
+    }
+
+    .policy-link:hover {
+      background: rgba(167,139,250,0.08);
+      border-color: rgba(167,139,250,0.4);
+      color: var(--violet);
+    }
+
+    /* ─── FOOTER ─────────────────────────────────── */
+    footer {
+      text-align: center;
+      padding: 18px 0 0;
+      font-size: 0.6rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-3);
+      line-height: 1.8;
+    }
+
+    footer a { color: inherit; text-decoration: none; }
+    footer a:hover { color: var(--text-2); }
+
+    /* ─── TOAST ──────────────────────────────────── */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--surface-3);
+      border: 1px solid var(--border-hi);
+      color: var(--teal);
+      font-size: 0.78rem;
+      padding: 10px 20px;
+      border-radius: 40px;
+      pointer-events: none;
+      opacity: 0;
+      transition: all 0.3s ease;
+      z-index: 100;
+      white-space: nowrap;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ─── RESPONSIVE ─────────────────────────────── */
+    @media (max-width: 380px) {
+      .countdown { font-size: 2.8rem; }
+      .countdown-units { gap: 30px; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- HEADER -->
+  <header class="header">
+    <div class="logo">
+      <div class="logo-dot" id="logoDot"></div>
+      <div class="logo-group">
+        <span class="logo-name">OffPeak Claude</span>
+        <span class="logo-sub">Real-Time Capacity Feed</span>
+      </div>
+    </div>
+    <div class="header-badge">
+      <span class="badge-eyebrow">Current Status</span>
+      <div class="badge-status" id="headerBadge">—</div>
+    </div>
+  </header>
+
+  <!-- HERO -->
+  <div class="card hero" id="hero">
+    <div class="hero-eyebrow">Next Capacity Shift In</div>
+    <div class="countdown" id="countdown">--:--:--</div>
+    <div class="countdown-units">
+      <span>Hours</span><span>Minutes</span><span>Seconds</span>
+    </div>
+    <div class="location-pill" id="locationPill" title="Click to scroll to timezone selector" onclick="document.getElementById('tzCard').scrollIntoView({behavior:'smooth'})">
+      <span>📍</span>
+      <span id="locationText">Detecting…</span>
+    </div>
+  </div>
+
+  <!-- GLOBAL STATUS -->
+  <div class="sec-label">
+    <span class="sec-label-text">Global Peak Status</span>
+  </div>
+  <div class="card city-list" id="cityList"></div>
+
+  <!-- 24H CHART -->
+  <div class="sec-label">
+    <span class="sec-label-text">24H Capacity Wave</span>
+    <span class="sec-label-badge" id="demandBadge">—</span>
+  </div>
+  <div class="card chart-card">
+    <div class="chart-bars" id="chartBars"></div>
+    <div class="chart-axis">
+      <span>00:00</span>
+      <span>06:00</span>
+      <span class="now-tick" id="nowTick">12:00</span>
+      <span>18:00</span>
+      <span>23:59</span>
+    </div>
+  </div>
+
+  <!-- SCHEDULE -->
+  <div class="sec-label">
+    <span class="sec-label-text">Today's Schedule</span>
+  </div>
+  <div class="card schedule-card" id="scheduleCard"></div>
+
+  <!-- TIMEZONE SELECTOR -->
+  <div class="card tz-card" id="tzCard">
+    <span class="tz-icon">🌐</span>
+    <span class="tz-label">Timezone</span>
+    <select class="tz-select" id="tzSelect" onchange="onTZChange(this.value)"></select>
+    <button class="share-btn" onclick="shareURL()" title="Copy shareable link">⎘ Share</button>
+  </div>
+
+  <!-- POLICY -->
+  <div class="card policy-card">
+    <div class="policy-hd">
+      <span class="policy-icon">⚡</span>
+      <span class="policy-title">Spring Break Promotion</span>
+    </div>
+    <p class="policy-body">
+      Anthropic's <strong>Spring Break (March 13–28)</strong> doubles Claude messaging capacity during off-peak hours. Peak hours revert to standard limits. The 2× boost applies to Claude's <strong>rolling 5-hour usage window</strong>.
+    </p>
+    <div class="tags">
+      <span class="tag">Claude.ai Web</span>
+      <span class="tag">Desktop App</span>
+      <span class="tag">Mobile App</span>
+      <span class="tag">Claude Code</span>
+      <span class="tag">Cowork</span>
+      <span class="tag">Excel Plugin</span>
+      <span class="tag">PowerPoint Plugin</span>
+      <span class="tag excluded">✗ API (not included)</span>
+    </div>
+    <a class="policy-link" href="https://thenewstack.io/anthropic-doubles-claude-usage-outside-peak-hours/" target="_blank" rel="noopener">
+      View Official Terms →
+    </a>
+  </div>
+
+  <footer>
+    Not affiliated with Anthropic &bull;
+    <a href="https://github.com/" target="_blank" rel="noopener">View on GitHub</a>
+  </footer>
+
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ════════════════════════════════════════════════════════
+//  DATA
+// ════════════════════════════════════════════════════════
+
+const CITIES = [
+  { flag:'🇺🇸', name:'US West',        tz:'America/Los_Angeles' },
+  { flag:'🇺🇸', name:'US East',         tz:'America/New_York'   },
+  { flag:'🇬🇧', name:'UK & Europe',     tz:'Europe/London'      },
+  { flag:'🇩🇪', name:'Central Europe',  tz:'Europe/Berlin'      },
+  { flag:'🇮🇳', name:'India',           tz:'Asia/Kolkata'       },
+  { flag:'🇸🇬', name:'Singapore',       tz:'Asia/Singapore'     },
+  { flag:'🇯🇵', name:'Japan',           tz:'Asia/Tokyo'         },
+  { flag:'🇦🇺', name:'Australia',       tz:'Australia/Sydney'   },
+];
+
+// Demand index per ET hour 0–23 (stylised bell peaking ~10–12 ET)
+const ET_DEMAND = [
+   6, 4, 3, 3, 5, 10, 20, 44,
+  72, 89, 98,100, 97, 88,
+  76, 64, 54, 46, 38, 30,
+  22, 16, 11,  7
+];
+
+const TZ_OPTIONS = [
+  { g:'Americas' },
+  { label:'Pacific (US West)',       tz:'America/Los_Angeles' },
+  { label:'Mountain Time',           tz:'America/Denver'      },
+  { label:'Central Time',            tz:'America/Chicago'     },
+  { label:'Eastern (US East)',       tz:'America/New_York'    },
+  { label:'Toronto / Montreal',      tz:'America/Toronto'     },
+  { label:'Mexico City',             tz:'America/Mexico_City' },
+  { label:'São Paulo, Brazil',       tz:'America/Sao_Paulo'   },
+  { g:'Europe' },
+  { label:'London (UK)',             tz:'Europe/London'       },
+  { label:'Paris / Berlin / Rome',   tz:'Europe/Paris'        },
+  { label:'Helsinki / Kyiv',         tz:'Europe/Helsinki'     },
+  { label:'Moscow',                  tz:'Europe/Moscow'       },
+  { g:'Middle East' },
+  { label:'Dubai (UAE)',             tz:'Asia/Dubai'          },
+  { label:'Riyadh (Saudi Arabia)',   tz:'Asia/Riyadh'         },
+  { g:'Asia & Pacific' },
+  { label:'Mumbai / Delhi (India)',  tz:'Asia/Kolkata'        },
+  { label:'Dhaka (Bangladesh)',      tz:'Asia/Dhaka'          },
+  { label:'Bangkok / Jakarta',       tz:'Asia/Bangkok'        },
+  { label:'Singapore / KL',         tz:'Asia/Singapore'      },
+  { label:'Hong Kong / Shanghai',    tz:'Asia/Hong_Kong'      },
+  { label:'Seoul',                   tz:'Asia/Seoul'          },
+  { label:'Tokyo (Japan)',           tz:'Asia/Tokyo'          },
+  { label:'Sydney (Australia)',      tz:'Australia/Sydney'    },
+  { label:'Auckland',               tz:'Pacific/Auckland'    },
+  { g:'Africa' },
+  { label:'Cairo (Egypt)',          tz:'Africa/Cairo'        },
+  { label:'Lagos (Nigeria)',        tz:'Africa/Lagos'        },
+  { label:'Nairobi (Kenya)',        tz:'Africa/Nairobi'      },
+  { label:'Johannesburg (SA)',      tz:'Africa/Johannesburg' },
+];
+
+// ════════════════════════════════════════════════════════
+//  STATE
+// ════════════════════════════════════════════════════════
+let chosenTZ = null; // null = auto-detect
+
+// ════════════════════════════════════════════════════════
+//  TIMEZONE HELPERS
+// ════════════════════════════════════════════════════════
+
+function autoTZ() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone; }
+  catch { return 'UTC'; }
+}
+
+function activeTZ() { return chosenTZ || autoTZ(); }
+
+function tzParts(date, tz, opts) {
+  return Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone: tz, ...opts })
+      .formatToParts(date).map(p => [p.type, p.value])
+  );
+}
+
+function getETInfo(date) {
+  const p = tzParts(date, 'America/New_York', {
+    weekday:'short', hour:'numeric', minute:'numeric',
+    hour12: false
+  });
+  const h = parseInt(p.hour) % 24;
+  const m = parseInt(p.minute);
+  return { wd: p.weekday, h, m, mins: h * 60 + m };
+}
+
+function isPeak(date) {
+  const { wd, mins } = getETInfo(date);
+  if (wd === 'Sat' || wd === 'Sun') return false;
+  return mins >= 480 && mins < 840; // 8:00 AM–2:00 PM ET
+}
+
+// Returns the next Date where peak status flips
+function nextFlip(from) {
+  const cur = isPeak(from);
+  const base = new Date(from);
+  base.setSeconds(0, 0);
+  let t = new Date(base.getTime() + 60_000);
+  let i = 0;
+  while (isPeak(t) === cur && i < 10_080) { // max 1 week
+    t = new Date(t.getTime() + 60_000);
+    i++;
+  }
+  return t;
+}
+
+function fmtTime(date, tz) {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: tz, hour:'numeric', minute:'2-digit', hour12: true
+  }).format(date);
+}
+
+function fmtHour(date, tz) {
+  return parseInt(new Intl.DateTimeFormat('en-US', {
+    timeZone: tz, hour:'numeric', hour12: false
+  }).format(date)) % 24;
+}
+
+function localHour(now) { return fmtHour(now, activeTZ()); }
+
+// ════════════════════════════════════════════════════════
+//  RENDER: HEADER & HERO
+// ════════════════════════════════════════════════════════
+
+function renderHeader(peak) {
+  const b = document.getElementById('headerBadge');
+  b.textContent = peak ? 'Peak Hour' : '2× Capacity (Off-Peak)';
+  b.className = 'badge-status ' + (peak ? 'peak' : 'offpeak');
+}
+
+function renderHero(now, peak) {
+  const hero  = document.getElementById('hero');
+  const cd    = document.getElementById('countdown');
+  const locEl = document.getElementById('locationText');
+
+  // Mode class
+  hero.classList.toggle('peak-mode', peak);
+  cd.className = 'countdown ' + (peak ? 'peak' : 'offpeak');
+
+  // Countdown
+  const flip = nextFlip(now);
+  const ms   = Math.max(0, flip - now);
+  const ts   = Math.floor(ms / 1000);
+  const hh   = String(Math.floor(ts / 3600)).padStart(2,'0');
+  const mm   = String(Math.floor((ts % 3600) / 60)).padStart(2,'0');
+  const ss   = String(ts % 60).padStart(2,'0');
+  cd.textContent = `${hh}:${mm}:${ss}`;
+
+  // Location label
+  const tz = activeTZ();
+  const city = tz.split('/').pop().replace(/_/g,' ');
+  const region = tz.includes('/') ? tz.split('/')[0] : '';
+  locEl.textContent = region ? `${city}, ${region}` : city;
+}
+
+// ════════════════════════════════════════════════════════
+//  RENDER: GLOBAL CITIES
+// ════════════════════════════════════════════════════════
+
+function renderCities(now) {
+  document.getElementById('cityList').innerHTML = CITIES.map(c => {
+    const p = isPeak(now);
+    const timeStr = fmtTime(now, c.tz);
+    const cls = p ? 'peak' : 'offpeak';
+    const lbl = p ? 'Peak Hour' : 'Off-Peak';
+    return `
+      <div class="city-row">
+        <span class="city-flag">${c.flag}</span>
+        <div class="city-info">
+          <div class="city-name">${c.name}</div>
+          <div class="city-time">Local Time: ${timeStr}</div>
+        </div>
+        <div class="status-pill ${cls}">${lbl}</div>
+      </div>`;
+  }).join('');
+}
+
+// ════════════════════════════════════════════════════════
+//  RENDER: CHART
+// ════════════════════════════════════════════════════════
+
+function renderChart(now) {
+  const tz = activeTZ();
+  const curH = localHour(now);
+  const etFmt = new Intl.DateTimeFormat('en-US', {
+    timeZone:'America/New_York', hour:'numeric', hour12:false
+  });
+
+  const bars = Array.from({ length: 24 }, (_, h) => {
+    const offset = h - curH;
+    const t = new Date(now.getTime() + offset * 3600_000);
+    const peak = isPeak(t);
+    const etH  = parseInt(etFmt.format(t)) % 24;
+    const demand = ET_DEMAND[etH] || 5;
+    return { h, peak, demand, now: h === curH };
+  });
+
+  const max = Math.max(...bars.map(b => b.demand));
+  document.getElementById('chartBars').innerHTML = bars.map(b => {
+    const pct = Math.max(5, (b.demand / max) * 100).toFixed(1);
+    const cls = `bar ${b.peak ? 'peak' : 'offpeak'}${b.now ? ' now' : ''}`;
+    const title = `${String(b.h).padStart(2,'0')}:00 — ${b.peak ? 'Peak' : 'Off-Peak'}`;
+    return `<div class="${cls}" style="height:${pct}%" title="${title}"></div>`;
+  }).join('');
+
+  const curBar = bars[curH];
+  const dbEl = document.getElementById('demandBadge');
+  const nowTick = document.getElementById('nowTick');
+  const min  = String(now.getMinutes()).padStart(2,'0');
+  nowTick.textContent = `${String(curH).padStart(2,'0')}:${min}`;
+  nowTick.style.color = curBar.peak ? 'var(--amber)' : 'var(--teal)';
+  dbEl.textContent   = curBar.peak ? 'Now: High Demand' : 'Now: Low Demand';
+  dbEl.style.color   = curBar.peak ? 'var(--amber)' : 'var(--teal)';
+}
+
+// ════════════════════════════════════════════════════════
+//  RENDER: SCHEDULE
+// ════════════════════════════════════════════════════════
+
+function renderSchedule(now) {
+  const tz = activeTZ();
+  const curH = fmtHour(now, tz);
+  const curM = parseInt(tzParts(now, tz, { minute:'numeric' }).minute);
+
+  // Find UTC time at local midnight (approx)
+  const midnight = new Date(now.getTime() - (curH * 60 + curM) * 60_000);
+
+  // Scan 1440 minutes, collect windows
+  const windows = [];
+  let prev = null, wStart = null;
+
+  for (let m = 0; m <= 1440; m++) {
+    const t = new Date(midnight.getTime() + m * 60_000);
+    const s = isPeak(t) ? 'peak' : 'offpeak';
+    if (m === 1440) {
+      if (prev !== null) windows.push({ s: prev, from: wStart, to: t });
+      break;
+    }
+    if (s !== prev) {
+      if (prev !== null) windows.push({ s: prev, from: wStart, to: t });
+      wStart = t; prev = s;
+    }
+  }
+
+  const container = document.getElementById('scheduleCard');
+
+  // Weekend: always off-peak
+  if (windows.length === 1 && windows[0].s === 'offpeak') {
+    container.innerHTML = `
+      <div class="sched-row active">
+        <div class="sched-dot offpeak live"></div>
+        <div class="sched-label">🎉 All day off-peak — 2× limits active all day!</div>
+        <div class="sched-now offpeak">▶ Now</div>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = windows.map(w => {
+    const active = now >= w.from && now < w.to;
+    const isP    = w.s === 'peak';
+    const cls    = active ? `sched-row active${isP ? ' is-peak' : ''}` : 'sched-row';
+    const dotCls = `sched-dot ${w.s}${active ? ' live' : ''}`;
+    const label  = isP ? 'Peak — Standard limits' : 'Off-Peak — 2× limits';
+    const timeStr = `${fmtTime(w.from, tz)} – ${fmtTime(w.to, tz)}`;
+    return `
+      <div class="${cls}">
+        <div class="${dotCls}"></div>
+        <div class="sched-time">${timeStr}</div>
+        <div class="sched-label">${label}</div>
+        ${active ? `<div class="sched-now${isP ? ' is-peak' : ' offpeak'}">▶ Now</div>` : ''}
+      </div>`;
+  }).join('');
+}
+
+// ════════════════════════════════════════════════════════
+//  RENDER: TIMEZONE SELECT
+// ════════════════════════════════════════════════════════
+
+function buildTZSelect() {
+  const sel = document.getElementById('tzSelect');
+  const auto = autoTZ();
+  const autoCity = auto.split('/').pop().replace(/_/g,' ');
+  let html = `<option value="__auto">Auto-detect (${autoCity})</option>`;
+
+  TZ_OPTIONS.forEach(o => {
+    if (o.g) {
+      html += `<optgroup label="── ${o.g} ──"></optgroup>`;
+    } else {
+      const sel2 = o.tz === chosenTZ ? ' selected' : '';
+      html += `<option value="${o.tz}"${sel2}>${o.label}</option>`;
+    }
+  });
+
+  sel.innerHTML = html;
+
+  // Honour URL param
+  const param = new URLSearchParams(location.search).get('tz');
+  if (param && !chosenTZ) {
+    chosenTZ = param;
+    sel.value = param;
+  }
+}
+
+// ════════════════════════════════════════════════════════
+//  TIMEZONE CHANGE
+// ════════════════════════════════════════════════════════
+
+function onTZChange(val) {
+  chosenTZ = (val === '__auto') ? null : val;
+  const url = new URL(location.href);
+  chosenTZ ? url.searchParams.set('tz', chosenTZ) : url.searchParams.delete('tz');
+  history.replaceState({}, '', url);
+  slowRender(new Date());
+}
+
+// ════════════════════════════════════════════════════════
+//  SHARE
+// ════════════════════════════════════════════════════════
+
+function shareURL() {
+  const url = location.href;
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(url).then(() => showToast('Link copied! 🔗'));
+  } else {
+    showToast('Share: ' + url.slice(0, 40) + '…');
+  }
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+// ════════════════════════════════════════════════════════
+//  TICK LOOPS
+// ════════════════════════════════════════════════════════
+
+function fastTick() {
+  const now = new Date();
+  const peak = isPeak(now);
+  renderHeader(peak);
+  renderHero(now, peak);
+}
+
+function slowRender(now) {
+  const n = now || new Date();
+  renderCities(n);
+  renderChart(n);
+  renderSchedule(n);
+}
+
+// ════════════════════════════════════════════════════════
+//  INIT
+// ════════════════════════════════════════════════════════
+
+function init() {
+  // URL param
+  const param = new URLSearchParams(location.search).get('tz');
+  if (param) chosenTZ = param;
+
+  buildTZSelect();
+
+  const now = new Date();
+  fastTick();
+  slowRender(now);
+
+  setInterval(fastTick, 1000);
+  setInterval(() => slowRender(), 30_000);
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) { fastTick(); slowRender(); }
+  });
+}
+
+init();
+</script>
+</body>
+</html>
